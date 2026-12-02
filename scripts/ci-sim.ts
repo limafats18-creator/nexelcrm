@@ -1,0 +1,198 @@
+﻿/**
+ * Simulação local do CI.
+ *
+ * O CI sobe um Postgres limpo e roda, nesta ordem:
+ *   bootstrap -> migrate -> seed -> check:permissions -> check:rls -> test
+ *
+ * Este script faz o mesmo, contra um banco zerado na porta local, para
+ * responder a uma pergunta que os testes normais não respondem: "o CI
+ * passa aqui?" — com o `.env.local` presente, que a CI não tem.
+ *
+ * Ele existe porque três defeitos da CI só apareceram lá: os testes
+ * normais rodam com o `.env.local` e o banco local já migrado, e nunca
+ * exercitam o caminho "banco do zero, sem arquivo de ambiente".
+ *
+ *   npm run ci:sim            # job de banco
+ *   npm run ci:sim -- e2e     # job de sessão (exige o gateway parado)
+ *
+ * O modo `e2e` sobe o próprio gateway contra o banco simulado. O app Next
+ * fala com o Postgres ATRAVÉS do gateway, então não precisa ser reiniciado.
+ */
+
+import { spawnSync, type SpawnOptions } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { Client } from 'pg';
+import { loadEnv } from './lib/env';
+
+const SIM_DB = 'nexel_ci_sim';
+
+/** Variáveis extras passadas a um passo. */
+type EnvOverrides = Record<string, string | undefined>;
+
+function urlFor(database: string): string {
+  const base = loadEnv().DATABASE_URL;
+  const url = new URL(base);
+  url.pathname = `/${database}`;
+  return url.toString();
+}
+
+function step(
+  label: string,
+  command: string,
+  args: string[],
+  env: EnvOverrides,
+  extra: EnvOverrides = {},
+): boolean {
+  process.stdout.write(`\n=== ${label} ===\n`);
+
+  const options: SpawnOptions = {
+    stdio: 'inherit',
+    shell: true,
+    env: { ...env, ...extra } as NodeJS.ProcessEnv,
+    cwd: process.cwd(),
+  };
+
+  const result = spawnSync(command, args, options);
+  const ok = result.status === 0;
+  console.log(ok ? `✓ ${label}` : `✗ ${label}`);
+  return ok;
+}
+
+async function main(): Promise<void> {
+  const env: EnvOverrides = { ...process.env, DATABASE_URL: urlFor(SIM_DB) };
+
+  // ------------------------------------------------------------------
+  // 1. Banco zerado
+  // ------------------------------------------------------------------
+  const admin = new Client({ connectionString: urlFor('postgres') });
+  await admin.connect();
+  await admin.query(`DROP DATABASE IF EXISTS ${SIM_DB} WITH (FORCE)`);
+  await admin.query(`CREATE DATABASE ${SIM_DB}`);
+  await admin.end();
+
+  // ------------------------------------------------------------------
+  // 2. A mesma sequência do CI
+  // ------------------------------------------------------------------
+  const bootstrap = readFileSync(
+    path.join(process.cwd(), 'supabase', 'local', 'bootstrap.sql'),
+    'utf8',
+  );
+  const boot = new Client({ connectionString: env.DATABASE_URL });
+  await boot.connect();
+  await boot.query(bootstrap);
+  await boot.end();
+  console.log('✓ Bootstrap');
+
+  const steps: [string, string, string[], EnvOverrides?][] = [
+    ['Aplicar migrações', 'npm', ['run', 'db:migrate']],
+    ['Seed de referência', 'npm', ['run', 'db:seed']],
+    ['Guardas de permissão', 'npm', ['run', 'check:permissions']],
+    ['Guardas de RLS', 'npm', ['run', 'check:rls']],
+    [
+      'Testes',
+      'npm',
+      ['test'],
+      // No job de banco do CI não há servidor Next no ar, e os testes de
+      // sessão são pulados. Apontamos para uma porta sem nada escutando
+      // para reproduzir exatamente essa condição.
+      { NEXEL_E2E_BASE_URL: 'http://127.0.0.1:9' },
+    ],
+  ];
+
+  let failed = false;
+  for (const [label, cmd, args, extra] of steps) {
+    if (!step(label, cmd, args, env, extra ?? {})) {
+      failed = true;
+      break;
+    }
+  }
+
+  if (!failed) {
+    // O CI exige que os tipos versionados batam com o banco.
+    step('Gerar tipos do banco', 'npm', ['run', 'db:types'], env);
+    step(
+      'Conferir divergência dos tipos',
+      'git',
+      ['diff', '--exit-code', 'src/lib/supabase/database.types.ts'],
+      env,
+    );
+  }
+
+  console.log(failed ? '\n✗ Simulação do CI falhou.' : '\n✓ Simulação do CI passou inteira.');
+  process.exitCode = failed ? 1 : 0;
+}
+
+/**
+ * Job E2E do CI: sobe o gateway contra o banco limpo e roda os testes de
+ * sessão.
+ *
+ * O app Next fala com o Postgres ATRAVÉS do gateway — ele não conecta
+ * direto. Por isso, apontar o gateway para o banco simulado basta para
+ * que o app inteiro (inclusive o callback de autenticação) trabalhe
+ * contra o banco limpo, sem reiniciar o Next.
+ */
+async function runE2eJob(env: EnvOverrides): Promise<void> {
+  const { spawn } = await import('node:child_process');
+
+  console.log('→ Subindo o gateway contra o banco simulado...');
+  const gateway = spawn('npm', ['run', 'dev:gateway'], {
+    stdio: 'ignore',
+    shell: true,
+    env: env as NodeJS.ProcessEnv,
+    cwd: process.cwd(),
+  });
+
+  try {
+    let ready = false;
+    for (let i = 0; i < 30; i += 1) {
+      try {
+        const response = await fetch('http://127.0.0.1:9999/health');
+        if (response.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // Ainda subindo.
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+
+    if (!ready) {
+      console.error('✗ O gateway não respondeu.');
+      process.exitCode = 1;
+      return;
+    }
+    console.log('✓ Gateway no ar.');
+
+    const ok = step('Testes de sessão', 'npm', ['run', 'test:e2e'], env);
+    console.log(ok ? '\n✓ Job E2E passou.' : '\n✗ Job E2E falhou.');
+    if (!ok) process.exitCode = 1;
+  } finally {
+    // `kill()` derruba apenas o `npm`, e o processo `tsx` (filho) fica
+    // órfão segurando a porta 9999 — o gateway sobrevive à simulação e
+    // passa a atender contra o banco simulado. No Windows, `taskkill /T`
+    // mata a árvore inteira.
+    if (gateway.pid !== undefined) {
+      spawnSync('taskkill', ['/PID', String(gateway.pid), '/T', '/F'], {
+        stdio: 'ignore',
+        shell: true,
+      });
+    }
+    gateway.kill();
+  }
+}
+
+const mode = process.argv[2] ?? 'database';
+
+if (mode === 'e2e') {
+  runE2eJob({ ...process.env, DATABASE_URL: urlFor(SIM_DB) }).catch((error: unknown) => {
+    console.error('Erro:', error);
+    process.exitCode = 1;
+  });
+} else {
+  main().catch((error: unknown) => {
+    console.error('Erro:', error);
+    process.exitCode = 1;
+  });
+}

@@ -21,6 +21,7 @@
     "test:e2e": "vitest run tests/e2e",
     "check:permissions": "tsx scripts/check-permission-parity.ts",
     "check:rls": "tsx scripts/check-rls-coverage.ts",
+    "ci:sim": "tsx scripts/ci-sim.ts",
     "db:migrate": "tsx scripts/db-migrate.ts",
     "db:seed": "tsx scripts/db-seed.ts",
     "db:reset": "tsx scripts/db-reset.ts",

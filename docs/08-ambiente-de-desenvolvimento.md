@@ -64,14 +64,22 @@ confirma no final quais comandos ficaram disponíveis.
 Depois disso:
 
 ```powershell
-# 1. Postgres (uma vez)
-npm run db:reset
+# 1. Banco
+npm run local:up        # sobe o Postgres na porta 5433
+npm run local:status    # confere o estado
+npm run local:down      # derruba
 
 # 2. Gateway de desenvolvimento (deixa rodando)
 npm run dev:gateway
 
 # 3. Aplicação (outro terminal)
 npm run dev
+```
+
+Para recomeçar do zero (apaga o banco e reaplica as migrações):
+
+```powershell
+npm run db:reset
 ```
 
 O `.env.local` precisa apontar para o gateway:
@@ -149,9 +157,22 @@ npm run typecheck          # tipos
 npm run lint               # lint
 npm run check:permissions  # catálogo TS ↔ banco
 npm run check:rls          # toda tabela tem RLS completo
-npm test                   # 47 testes (isolamento, gateway, concessão, sessão)
+npm test                   # 53 testes (isolamento, gateway, concessão, sessão)
 npm run db:types           # regenera os tipos do banco
 ```
+
+### O CI passa aqui?
+
+```powershell
+npm run ci:sim             # job de banco: banco zerado → migrações → guardas → testes
+npm run ci:sim -- e2e      # job de sessão: gateway contra o banco zerado (pare o gateway antes)
+```
+
+O CI sobe um Postgres **limpo** e **sem `.env.local`** — o arquivo é
+ignorado pelo Git. Nenhum teste normal reproduz essa condição, e foi
+justamente por isso que defeitos de configuração passaram despercebidos.
+Esta simulação é a resposta: ela monta o banco do zero e roda a mesma
+sequência do workflow.
 
 `npm run db:types` gera `src/lib/supabase/database.types.ts` a partir do
 Postgres em execução. O CI verifica que o arquivo versionado está em dia

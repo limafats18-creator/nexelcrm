@@ -230,6 +230,71 @@ describe.skipIf(!HAS_DATABASE)('Sessão ponta a ponta (login → página protegi
     expect(html).toContain('NEXEL');
   });
 
+  it('o link mágico autentica: o callback emite o cookie e libera a rota interna', async () => {
+    if (!serverAvailable) return;
+
+    // 1. O navegador pede o link. O cliente guarda o verificador PKCE num
+    //    cookie — é esse cookie que o callback vai receber, e sem ele a
+    //    troca do código não acontece.
+    const jar = createCookieJar();
+    const supabase = createServerClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      cookieOptions: SESSION_COOKIE_OPTIONS,
+      cookies: {
+        getAll: () => jar.getAll(),
+        setAll: (list) => jar.setAll(list as never),
+      },
+    });
+
+    const { error } = await supabase.auth.signInWithOtp({
+      email: E2E_EMAIL,
+      options: { emailRedirectTo: `${BASE_URL}/auth/callback`, shouldCreateUser: false },
+    });
+    expect(error).toBeNull();
+
+    // 2. O gateway não envia e-mail: a mensagem cai na caixa de saída
+    //    local, como o Mailpit faria.
+    const outbox = (await (
+      await fetch(`${SUPABASE_URL}/dev/outbox`)
+    ).json()) as { to: string; link: string | null }[];
+
+    const mail = outbox.find((m) => m.to === E2E_EMAIL);
+    expect(mail).toBeDefined();
+    expect(mail!.link).toBeTruthy();
+
+    const code = new URL(mail!.link!).searchParams.get('code');
+    expect(code).toBeTruthy();
+
+    // 3. O callback troca o código por uma sessão e emite o cookie na
+    //    RESPOSTA. Este é o ponto que quebrou: em um Route Handler, gravar
+    //    em `request.cookies` não produz `Set-Cookie`, e o navegador
+    //    ficava sem sessão.
+    const callback = await fetch(`${BASE_URL}/auth/callback?code=${code}`, {
+      redirect: 'manual',
+      headers: { Cookie: toCookieHeader(jar) },
+    });
+    expect([307, 302]).toContain(callback.status);
+
+    const setCookie =
+      typeof callback.headers.getSetCookie === 'function'
+        ? callback.headers.getSetCookie()
+        : [callback.headers.get('set-cookie') ?? ''];
+
+    // O cookie de sessão é `sb-<ref>-auth-token`; o do verificador PKCE é
+    // `sb-<ref>-auth-token-code-verifier` e é limpo na resposta. O `=`
+    // logo após "auth-token" distingue os dois.
+    const sessionCookie = setCookie.find((c) => /auth-token=/.test(c));
+    expect(sessionCookie).toBeDefined();
+    expect(sessionCookie).toContain('HttpOnly');
+    // A serialização de cookies do Next não capitaliza o valor:
+    // `SameSite=lax`, não `SameSite=Lax`. Comparação sem distinção de caixa.
+    expect(sessionCookie).toMatch(/SameSite=lax/i);
+
+    // 4. O cookie emitido pelo callback abre a rota interna.
+    const cookieHeader = sessionCookie!.split(';')[0]!;
+    const page = await fetchProtected('/app', cookieHeader, 200);
+    expect(page.status).toBe(200);
+  });
+
   it('cookie inválido não abre a rota interna', async () => {
     if (!serverAvailable) return;
 

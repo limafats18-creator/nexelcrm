@@ -202,16 +202,19 @@ export type PermissionDefinition = {
 
 function buildCatalog(): PermissionDefinition[] {
   const out: PermissionDefinition[] = [];
-  for (const module of MODULES) {
-    for (const resource of RESOURCES[module]) {
-      const actions = ACTIONS_BY_RESOURCE[`${module}.${resource}`];
+  // `module` não pode ser nome de variável: o Next.js proíbe atribuir a
+  // `module` (a regra `no-assign-module-variable` existe porque `module` é
+  // o objeto CommonJS do escopo do módulo).
+  for (const moduleKey of MODULES) {
+    for (const resource of RESOURCES[moduleKey]) {
+      const actions = ACTIONS_BY_RESOURCE[`${moduleKey}.${resource}`];
       if (!actions) continue;
       const resourceLabel = RESOURCE_LABELS[resource] ?? resource;
-      const moduleLabel = MODULE_LABELS[module];
+      const moduleLabel = MODULE_LABELS[moduleKey];
       for (const action of actions) {
         out.push({
-          key: `${module}.${resource}.${action}`,
-          module,
+          key: `${moduleKey}.${resource}.${action}`,
+          module: moduleKey,
           resource,
           action,
           label: `${moduleLabel} › ${resourceLabel} › ${ACTION_LABELS[action]}`,

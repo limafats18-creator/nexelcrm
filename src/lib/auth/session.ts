@@ -11,7 +11,9 @@ import 'server-only';
 
 import { cache } from 'react';
 import { redirect } from 'next/navigation';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
+import type { Database } from '@/lib/supabase/database.types';
 import type { Role } from '@/lib/permissions/catalog';
 
 export type SessionUser = {
@@ -28,10 +30,53 @@ export type Session = {
 } | null;
 
 /**
- * Carrega a sessão atual a partir do cookie e do banco.
+ * Resolve o perfil (papel e escopo) de um usuário a partir de um cliente
+ * Supabase **já autenticado**.
  *
- * O papel vem do BANCO (não do JWT): suspender um usuário ou trocar o papel
- * tem efeito imediato, sem esperar o token expirar.
+ * O papel vem do BANCO, nunca do JWT: suspender um usuário ou trocar o
+ * papel tem efeito imediato, sem esperar o token expirar.
+ *
+ * Extraído de `getSession` de propósito: o callback de autenticação
+ * precisa resolver o perfil com a sessão que acabou de nascer — antes de
+ * o cookie existir no navegador. Se a lógica morasse só em `getSession`,
+ * o callback teria duas implementações para manter em sincronia.
+ */
+export async function resolveSessionUser(
+  supabase: SupabaseClient<Database>,
+  userId: string,
+  fallbackEmail: string,
+): Promise<SessionUser | null> {
+  const { data: profile } = await supabase
+    .from('app_users')
+    .select('id, email, full_name, role, organization_id, default_client_id')
+    .eq('id', userId)
+    .is('deleted_at', null)
+    .maybeSingle();
+
+  if (!profile) return null;
+
+  // O client_id efetivo vem da membership, com fallback para o padrão.
+  const { data: membership } = await supabase
+    .from('memberships')
+    .select('client_id')
+    .eq('user_id', userId)
+    .not('client_id', 'is', null)
+    .order('created_at', { ascending: true })
+    .limit(1)
+    .maybeSingle();
+
+  return {
+    id: profile.id,
+    email: profile.email ?? fallbackEmail,
+    role: profile.role as Role,
+    clientId: membership?.client_id ?? profile.default_client_id ?? null,
+    fullName: profile.full_name ?? null,
+    organizationId: profile.organization_id ?? null,
+  };
+}
+
+/**
+ * Carrega a sessão atual a partir do cookie e do banco.
  *
  * `cache()` deduplica a chamada dentro do mesmo render.
  */
@@ -46,36 +91,10 @@ export const getSession = cache(async (): Promise<Session> => {
 
   if (error || !user) return null;
 
-  // Lê o papel no banco.
-  const { data: profile } = await supabase
-    .from('app_users')
-    .select('id, email, full_name, role, organization_id, default_client_id')
-    .eq('id', user.id)
-    .is('deleted_at', null)
-    .maybeSingle();
-
+  const profile = await resolveSessionUser(supabase, user.id, user.email ?? '');
   if (!profile) return null;
 
-  // O client_id efetivo vem da membership, com fallback para o padrão.
-  const { data: membership } = await supabase
-    .from('memberships')
-    .select('client_id')
-    .eq('user_id', user.id)
-    .not('client_id', 'is', null)
-    .order('created_at', { ascending: true })
-    .limit(1)
-    .maybeSingle();
-
-  return {
-    user: {
-      id: profile.id,
-      email: profile.email ?? user.email ?? '',
-      role: profile.role as Role,
-      clientId: membership?.client_id ?? profile.default_client_id ?? null,
-      fullName: profile.full_name ?? null,
-      organizationId: profile.organization_id ?? null,
-    },
-  };
+  return { user: profile };
 });
 
 /** Exige sessão autenticada; redireciona para o login se não houver. */

@@ -4,7 +4,7 @@ import { listDemands, listClients, listWorkflowStages } from '@/lib/db/demands';
 import { PageHeader } from '@/components/layout/shell';
 import { EmptyState } from '@/components/layout/empty-state';
 import { Card, CardBody } from '@/components/ui/card';
-import { Badge, StatusDot } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { formatDate } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'Demandas' };

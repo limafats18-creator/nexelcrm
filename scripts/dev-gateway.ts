@@ -826,7 +826,12 @@ async function handleAuth(
 
     if (grantType === 'pkce') {
       // Troca de código do magic link.
-      const code = String(body.code ?? '');
+      //
+      // O campo se chama `auth_code` no GoTrue (é o que o `supabase-js`
+      // envia). Aceitamos também `code`, que é o nome que uma versão
+      // anterior do gateway usava — os dois, para que o gateway continue
+      // sendo um substituto fiel do serviço hospedado.
+      const code = String(body.auth_code ?? body.code ?? '');
       const pending = pkceCodes.get(code);
       if (!pending || pending.expiresAt < Date.now()) {
         sendJson(res, 400, {
