@@ -19,6 +19,7 @@ Status: **arquitetura aprovada; Fase 0 concluída.**
 | [docs/07-decisoes-tomadas.md](docs/07-decisoes-tomadas.md) | ADRs — decisões de arquitetura e as cinco decisões de negócio aprovadas |
 | [docs/08-ambiente-de-desenvolvimento.md](docs/08-ambiente-de-desenvolvimento.md) | Ambiente local sem Docker: stack portátil, gateway de desenvolvimento, limitações |
 | [docs/09-fase-0.md](docs/09-fase-0.md) | Fechamento da Fase 0: o que foi entregue, verificado e o que ficou para as próximas fases |
+| [docs/10-hospedagem.md](docs/10-hospedagem.md) | Caminho para o ambiente hospedado: Supabase, migrations, Auth, variáveis na Vercel |
 
 ---
 

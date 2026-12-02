@@ -76,6 +76,22 @@ Para conferir o acesso efetivo de uma conta:
 npm run dev:check -- --email voce@nexel.local
 ```
 
+### Hospedagem
+
+O ambiente de desenvolvimento é **local e portátil**. Para publicar, o
+caminho é um projeto Supabase hospedado + Vercel — as mesmas migrations
+rodam nos dois, sem adaptação:
+
+```powershell
+npm run db:migrate      # contra o DATABASE_URL do projeto hospedado
+npm run db:seed         # dados de referência (permissões, papéis, workflow)
+npm run user:provision -- --email voce@empresa.com --name "Seu Nome" --role owner
+```
+
+O passo a passo — criação do projeto, Redirect URLs do Auth, variáveis
+de ambiente na Vercel e onde cada um costuma travar — está em
+[docs/10-hospedagem.md](docs/10-hospedagem.md).
+
 ---
 
 ## Comandos
@@ -138,6 +154,7 @@ Regras que valem em todo o código:
 | [docs/07-decisoes-tomadas.md](docs/07-decisoes-tomadas.md) | ADRs e as cinco decisões de negócio aprovadas |
 | [docs/08-ambiente-de-desenvolvimento.md](docs/08-ambiente-de-desenvolvimento.md) | Ambiente local sem Docker: stack portátil, gateway, limitações |
 | [docs/09-fase-0.md](docs/09-fase-0.md) | Fechamento da Fase 0: entregue, verificado, pendente |
+| [docs/10-hospedagem.md](docs/10-hospedagem.md) | Caminho para o ambiente hospedado: Supabase, migrations, Auth, variáveis na Vercel |
 
 ---
 
