@@ -80,13 +80,18 @@ npm run dev:check -- --email voce@nexel.local
 
 O ambiente de desenvolvimento é **local e portátil**. Para publicar, o
 caminho é um projeto Supabase hospedado + Vercel — as mesmas migrations
-rodam nos dois, sem adaptação:
+rodam nos dois, sem adaptação.
+
+Depois de criar o projeto no [supabase.com](https://supabase.com), tudo
+cabe em um comando:
 
 ```powershell
-npm run db:migrate      # contra o DATABASE_URL do projeto hospedado
-npm run db:seed         # dados de referência (permissões, papéis, workflow)
-npm run user:provision -- --email voce@empresa.com --name "Seu Nome" --role owner
+npm run hosted:setup -- --email voce@empresa.com --name "Seu Nome" --role owner
 ```
+
+Ele aplica as migrations, roda o seed de referência, confere permissões
+e RLS, provisiona o primeiro usuário e imprime as variáveis de ambiente
+para colar na Vercel.
 
 O passo a passo — criação do projeto, Redirect URLs do Auth, variáveis
 de ambiente na Vercel e onde cada um costuma travar — está em

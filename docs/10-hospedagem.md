@@ -47,6 +47,38 @@ Depois, em **Project Settings → API**:
 
 ---
 
+## 1.5 O caminho em um comando
+
+Depois de criar o projeto no Supabase, **tudo o que vem a seguir cabe em
+um comando**:
+
+```powershell
+npm run hosted:setup -- --email "voce@empresa.com" --name "Seu Nome" --role owner
+```
+
+Ele coleta as credenciais (a `service_role` e a string de conexão são
+digitadas **sem eco no terminal** — nada vai para o histórico do shell),
+valida-as, e então:
+
+1. aplica as migrations;
+2. roda o seed de referência;
+3. confere a paridade de permissões e a cobertura de RLS;
+4. provisiona o primeiro usuário;
+5. imprime as quatro variáveis de ambiente para colar na Vercel.
+
+As credenciais ficam em `.local/hosted.env` (ignorado pelo Git), para
+que o comando possa ser repetido sem redigitá-las.
+
+A validação é o ponto importante: ela recusa, com mensagem explícita, a
+URL do gateway local, a porta 5433 (banco de desenvolvimento) e a 6543
+(pooler em modo transação) — os três erros que custariam mais caro se
+passassem.
+
+As seções 2 a 4 abaixo descrevem cada passo separadamente, para
+quando for preciso fazer um passo só.
+
+---
+
 ## 2. Aplicar as migrations no banco hospedado
 
 **Atenção: não rode `supabase/local/bootstrap.sql` no Supabase hospedado.**

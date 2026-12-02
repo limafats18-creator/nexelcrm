@@ -32,6 +32,11 @@ supabase/volumes/
 # NUNCA versionar: são senhas de acesso.
 .local/dev-credentials.txt
 
+# Credenciais do ambiente HOSPEDADO, coletadas por `npm run hosted:setup`.
+# NUNCA versionar: contém a service_role.
+.local/hosted.env
+.local/provisioned-credentials.txt
+
 # Ferramentas portáteis
 .tools/
 

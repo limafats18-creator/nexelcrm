@@ -20,7 +20,7 @@
  */
 
 import { spawnSync, type SpawnOptions } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { Client } from 'pg';
 import { loadEnv } from './lib/env';
@@ -37,6 +37,31 @@ function urlFor(database: string): string {
   return url.toString();
 }
 
+/**
+ * Como invocar o npm sem shell.
+ *
+ * `shell: true` é proibido (injeção de comando por argumento) e
+ * `shell: false` com `npm.cmd` não funciona no Windows: desde a correção
+ * da CVE-2024-27980 o Node recusa executar `.cmd`/`.bat` sem shell. A
+ * saída é rodar o npm pelo seu entry point em JavaScript, pelo próprio
+ * Node — sem shell em nenhum ponto.
+ */
+function npmInvocation(): { command: string; prefix: string[] } {
+  const npmCli = path.join(
+    path.dirname(process.execPath),
+    'node_modules',
+    'npm',
+    'bin',
+    'npm-cli.js',
+  );
+
+  if (existsSync(npmCli)) {
+    return { command: process.execPath, prefix: [npmCli] };
+  }
+
+  return { command: process.platform === 'win32' ? 'npm.cmd' : 'npm', prefix: [] };
+}
+
 function step(
   label: string,
   command: string,
@@ -48,12 +73,20 @@ function step(
 
   const options: SpawnOptions = {
     stdio: 'inherit',
-    shell: true,
+    shell: false,
     env: { ...env, ...extra } as NodeJS.ProcessEnv,
     cwd: process.cwd(),
   };
 
   const result = spawnSync(command, args, options);
+
+  // Um spawn que nem chega a rodar tem `status` nulo e um `error` — sem
+  // isso, a falha aparece como um passo vermelho sem explicação.
+  if (result.error) {
+    console.error(`✗ ${label} — não foi possível executar: ${result.error.message}`);
+    return false;
+  }
+
   const ok = result.status === 0;
   console.log(ok ? `✓ ${label}` : `✗ ${label}`);
   return ok;
@@ -84,14 +117,15 @@ async function main(): Promise<void> {
   await boot.end();
   console.log('✓ Bootstrap');
 
-  const steps: [string, string, string[], EnvOverrides?][] = [
-    ['Aplicar migrações', 'npm', ['run', 'db:migrate']],
-    ['Seed de referência', 'npm', ['run', 'db:seed']],
-    ['Guardas de permissão', 'npm', ['run', 'check:permissions']],
-    ['Guardas de RLS', 'npm', ['run', 'check:rls']],
+  const npm = npmInvocation();
+
+  const steps: [string, string[], EnvOverrides?][] = [
+    ['Aplicar migrações', ['run', 'db:migrate']],
+    ['Seed de referência', ['run', 'db:seed']],
+    ['Guardas de permissão', ['run', 'check:permissions']],
+    ['Guardas de RLS', ['run', 'check:rls']],
     [
       'Testes',
-      'npm',
       ['test'],
       // No job de banco do CI não há servidor Next no ar, e os testes de
       // sessão são pulados. Apontamos para uma porta sem nada escutando
@@ -101,8 +135,8 @@ async function main(): Promise<void> {
   ];
 
   let failed = false;
-  for (const [label, cmd, args, extra] of steps) {
-    if (!step(label, cmd, args, env, extra ?? {})) {
+  for (const [label, scriptArgs, extra] of steps) {
+    if (!step(label, npm.command, [...npm.prefix, ...scriptArgs], env, extra ?? {})) {
       failed = true;
       break;
     }
@@ -110,7 +144,7 @@ async function main(): Promise<void> {
 
   if (!failed) {
     // O CI exige que os tipos versionados batam com o banco.
-    step('Gerar tipos do banco', 'npm', ['run', 'db:types'], env);
+    step('Gerar tipos do banco', npm.command, [...npm.prefix, 'run', 'db:types'], env);
     step(
       'Conferir divergência dos tipos',
       'git',
@@ -162,9 +196,10 @@ async function runE2eJob(env: EnvOverrides): Promise<void> {
   }
 
   console.log('→ Subindo o gateway contra o banco simulado...');
-  const gateway = spawn('npm', ['run', 'dev:gateway'], {
+  const npm = npmInvocation();
+  const gateway = spawn(npm.command, [...npm.prefix, 'run', 'dev:gateway'], {
     stdio: 'ignore',
-    shell: true,
+    shell: false,
     env: env as NodeJS.ProcessEnv,
     cwd: process.cwd(),
   });
@@ -197,7 +232,7 @@ async function runE2eJob(env: EnvOverrides): Promise<void> {
     }
     console.log('✓ Gateway no ar.');
 
-    const ok = step('Testes de sessão', 'npm', ['run', 'test:e2e'], env);
+    const ok = step('Testes de sessão', npm.command, [...npm.prefix, 'run', 'test:e2e'], env);
     console.log(ok ? '\n✓ Job E2E passou.' : '\n✗ Job E2E falhou.');
     if (!ok) process.exitCode = 1;
   } finally {
@@ -208,7 +243,7 @@ async function runE2eJob(env: EnvOverrides): Promise<void> {
     if (gateway.pid !== undefined) {
       spawnSync('taskkill', ['/PID', String(gateway.pid), '/T', '/F'], {
         stdio: 'ignore',
-        shell: true,
+        shell: false,
       });
     }
     gateway.kill();
