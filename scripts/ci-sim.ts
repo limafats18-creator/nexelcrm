@@ -123,6 +123,18 @@ async function main(): Promise<void> {
   process.exitCode = failed ? 1 : 0;
 }
 
+/** A porta do gateway está ocupada? */
+async function portInUse(port: number): Promise<boolean> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/health`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    return response.status > 0;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Job E2E do CI: sobe o gateway contra o banco limpo e roda os testes de
  * sessão.
@@ -135,6 +147,20 @@ async function main(): Promise<void> {
 async function runE2eJob(env: EnvOverrides): Promise<void> {
   const { spawn } = await import('node:child_process');
 
+  const GATEWAY_PORT = 9999;
+
+  // O gateway da simulação precisa da porta. Se já houver um gateway
+  // rodando, ele continuaria respondendo — e a checagem de saúde
+  // passaria, com o gateway errado, contra o banco errado.
+  if (await portInUse(GATEWAY_PORT)) {
+    console.error(
+      `✗ A porta ${GATEWAY_PORT} já está ocupada. Pare o gateway antes:\n` +
+        '  (o processo que roda `npm run dev:gateway`)',
+    );
+    process.exitCode = 1;
+    return;
+  }
+
   console.log('→ Subindo o gateway contra o banco simulado...');
   const gateway = spawn('npm', ['run', 'dev:gateway'], {
     stdio: 'ignore',
@@ -143,11 +169,17 @@ async function runE2eJob(env: EnvOverrides): Promise<void> {
     cwd: process.cwd(),
   });
 
+  let exited = false;
+  gateway.on('exit', () => {
+    exited = true;
+  });
+
   try {
     let ready = false;
     for (let i = 0; i < 30; i += 1) {
+      if (exited) break;
       try {
-        const response = await fetch('http://127.0.0.1:9999/health');
+        const response = await fetch(`http://127.0.0.1:${GATEWAY_PORT}/health`);
         if (response.ok) {
           ready = true;
           break;
