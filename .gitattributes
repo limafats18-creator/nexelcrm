@@ -1,20 +1,15 @@
-# Normalização de fim de linha.
+# Arquivos .cmd so funcionam com quebras CRLF no Windows.
 #
-# O repositório guarda LF; o checkout no Windows converte para CRLF. Isso
-# mantém o diff estável entre máquinas — importante num projeto com
-# migrações SQL, onde uma mudança de fim de linha gera ruído no diff.
-* text=auto eol=lf
+# Sem isso, um checkout em LF produz "o sistema nao pode localizar o
+# rotulo em lote especificado" nos scripts com `call :label` -- e o
+# erro aparece so na maquina de quem usa, nunca aqui.
+*.cmd text eol=crlf
 
-# Arquivos que o Git trata como binários.
-*.png binary
-*.jpg binary
-*.jpeg binary
-*.gif binary
-*.webp binary
-*.ico binary
-*.woff binary
-*.woff2 binary
-
-# SQL e scripts de shell sempre com LF.
+# Documentacao e codigo: LF, sem conversao.
+*.md text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
 *.sql text eol=lf
-*.sh text eol=lf
