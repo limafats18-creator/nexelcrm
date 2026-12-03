@@ -198,11 +198,39 @@ No projeto da Vercel → **Settings → Environment Variables**:
 Se o repositório foi importado e a Vercel mostra "Sem implantação em
 produção", o problema costuma ser o **GitHub App sem acesso ao
 repositório**: em Settings → Git, reconecte e autorize o acesso a
-`limafats18-creator/Crm-nexel` especificamente. Autorizar apenas a
+`limafats18-creator/nexelcrm` especificamente. Autorizar apenas a
 conta não basta.
 
 Se o projeto exigir *status checks* obrigatórios, uma CI reprovada
 bloqueia a implantação — e é o caso até a CI ficar verde.
+
+### "Erro de aplicação: ocorreu uma exceção no servidor"
+
+Essa é a tela genérica da Vercel para um 500 em runtime. Ela não diz a
+causa — o *Digest* que aparece embaixo só localiza a entrada
+correspondente nos registros do servidor.
+
+A causa mais provável, e a mais comum em um projeto novo, é
+**variável de ambiente ausente**. O app cria um cliente Supabase em
+toda requisição; se `NEXT_PUBLIC_SUPABASE_URL` ou
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` não estiverem configuradas, a criação
+do cliente lança e a requisição morre com 500. O `/login` pode abrir
+normalmente (é prerenderizado e não fala com o Supabase), o que faz o
+problema parecer intermitente — mas é a mesma falta de configuração.
+
+**O build agora falha antes de compilar** quando falta uma dessas
+variáveis (`npm run build` executa `scripts/check-env.ts --build`
+primeiro). Uma implantação que passou pelo build tem as variáveis
+embutidas — então, se o 500 aparece mesmo assim, a causa é outra: veja
+os registros do servidor pelo *Digest* da tela.
+
+Para o diagnóstico completo de um 500 em produção, o app também tem um
+limite de erro próprio (`src/app/error.tsx`), que mostra a mensagem e o
+*código de registro do servidor* em vez da tela genérica. Vale
+conferir se ele aparece no seu domínio: se aparecer a página
+"Application error" da Vercel em vez da do NEXEL, o `error.tsx` não
+foi incluído no bundle — o que costuma significar uma implantação
+antiga.
 
 ---
 
@@ -228,6 +256,7 @@ comandos da seção 2 com o `DATABASE_URL` apontando para o projeto.
 |---|---|---|
 | "link inválido" ao entrar pelo magic link | `Redirect URLs` sem a URL do callback | Authentication → URL Configuration |
 | Página 500 em produção | `NEXT_PUBLIC_*` ausentes ou não re-implantes | Adicione as variáveis e **reimplante** |
+| "Erro de aplicação" com *Digest* | `NEXT_PUBLIC_*` ausentes — ou falha real no servidor | Compare o *Digest* com os registros do servidor; a seção 5 explica o caminho |
 | Migration falha com "cannot SET ROLE" | pooler em modo transação (6543) | Use a porta 5432 (modo sessão) |
 | Migration falha com "role already exists" | `bootstrap.sql` rodou no hospedado | Recrie o projeto; o bootstrap é local-only |
 | Ninguém tem permissão | seed não rodou | `npm run db:seed` |
