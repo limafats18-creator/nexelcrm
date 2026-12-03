@@ -17,12 +17,21 @@ jobs:
   static:
     name: Tipos, lint e guardas
     runs-on: ubuntu-latest
+
+    # Valores de mentira: o job não fala com nenhum serviço. Só o
+    # `env:check` usa, para conferir a versão do Node.
+    env:
+      NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:9999
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-anon-key
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      DATABASE_URL: postgresql://postgres:nexel_ci@127.0.0.1:5432/nexel
+
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Instalar dependências
@@ -33,6 +42,13 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      # O Node 22+ não é preferência: o @supabase/realtime-js exige o
+      # WebSocket global, que só existe a partir do 22.4. Em Node 20, criar
+      # um cliente Supabase lança — e o app inteiro quebra. A CI rodando
+      # em 20 era o único lugar onde isso aparecia.
+      - name: Verificar o ambiente (versão do Node)
+        run: npm run env:check
 
       - name: Guardas de permissão e RLS (sem banco)
         run: npm run check:permissions -- --static
@@ -74,7 +90,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Instalar dependências
@@ -147,7 +163,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Instalar dependências
@@ -189,7 +205,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Instalar dependências

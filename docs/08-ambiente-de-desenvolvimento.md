@@ -45,6 +45,33 @@ Ferramentas portáteis ficam em `C:\Users\limaf\AppData\Local\nexel\tools`
 (instaladas por `scripts/setup-tools.ps1`), fora do repositório — para que
 o Git versione apenas o código.
 
+### Node 22.4 ou superior — não é preferência
+
+O `@supabase/realtime-js` (dependência do `supabase-js`) exige um
+`WebSocket` global. Ele só existe por padrão a partir do **Node 22.4**.
+
+Em Node 20, a construção de **qualquer** cliente Supabase lança:
+
+```
+Error: Node.js detected but native WebSocket not found.
+```
+
+O cliente do servidor é criado em toda requisição — em Node 20 o
+aplicativo inteiro quebra, não apenas o login. E como o `package.json`
+declarava `>=20.11.0`, a própria instalação permitia a versão quebrada.
+
+Por isso:
+
+- `package.json` exige `node >= 22.4.0`;
+- `.nvmrc` fixa `22`;
+- a CI roda `node-version: 22` nos quatro jobs;
+- `npm run env:check` falha com a explicação se o Node for antigo.
+
+A biblioteca em si avisa: *"Ensure you are running Node.js 22+ or provide
+a WebSocket implementation via the transport option"*. A primeira opção
+é a adotada — a segunda exigiria uma dependência e configuração em cada
+cliente, para um problema que a versão do Node já resolve.
+
 ---
 
 ## 3. Subindo o stack

@@ -4,7 +4,7 @@
   "private": true,
   "description": "NEXEL — Sistema Operacional da Agência",
   "engines": {
-    "node": ">=20.11.0"
+    "node": ">=22.4.0"
   },
   "scripts": {
     "dev": "next dev",
@@ -33,6 +33,7 @@
     "dev:check": "tsx scripts/verify-user.ts",
     "dev:grant": "tsx scripts/grant-permission.ts",
     "env:check": "tsx scripts/check-env.ts",
+    "preflight": "tsx scripts/check-env.ts",
     "local:up": "tsx scripts/local-stack.ts up",
     "local:down": "tsx scripts/local-stack.ts down",
     "local:status": "tsx scripts/local-stack.ts status"

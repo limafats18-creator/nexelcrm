@@ -181,6 +181,14 @@ No projeto da Vercel → **Settings → Environment Variables**:
 | `NEXT_PUBLIC_APP_URL` | Production + Preview | A URL pública do app |
 | `SUPABASE_SERVICE_ROLE_KEY` | Production | Só servidor |
 
+> **A versão do Node na Vercel não é opcional.** O `package.json` declara
+> `engines.node >= 22.4.0` e o `.nvmrc` fixa `22`; a Vercel lê os dois. Em
+> Node 20, a construção de qualquer cliente Supabase lança *"Node.js
+> detected but native WebSocket not found"* e o app inteiro quebra — foi o
+> defeito que a CI revelou. Se a Vercel mostrar Node 20 em Runtime
+> Settings, corrija antes de publicar. Detalhes em
+> [docs/08](08-ambiente-de-desenvolvimento.md).
+
 > **As variáveis `NEXT_PUBLIC_*` são embutidas no bundle no momento do
 > build.** Depois de mudá-las, não basta reiniciar: é preciso
 > **reimplantar** (Deployments → redeploy). Um restart não as troca.

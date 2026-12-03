@@ -62,6 +62,38 @@ function npmInvocation(): { command: string; prefix: string[] } {
   return { command: process.platform === 'win32' ? 'npm.cmd' : 'npm', prefix: [] };
 }
 
+/**
+ * A simulação roda no Node da máquina de desenvolvimento; a CI roda no
+ * Node do workflow (22).
+ *
+ * Quando os dois divergem, a simulação pode dar verde onde a CI dá
+ * vermelho — foi o que aconteceu com o Node 20, em que criar um cliente
+ * Supabase lança por falta do WebSocket global. Por isso a versão é
+ * conferida e comparada com a da CI, em vez de assumida.
+ */
+function reportNodeVersion(): void {
+  const parts = process.versions.node.split('.').map((n) => Number.parseInt(n, 10));
+  const major = parts[0] ?? 0;
+  const minor = parts[1] ?? 0;
+
+  console.log(`Node ${process.versions.node}`);
+
+  if (major < 22 || (major === 22 && minor < 4)) {
+    console.warn(
+      '⚠ Node antigo: o projeto exige 22.4 ou superior (o @supabase/realtime-js ' +
+        'precisa do WebSocket global). Esta simulação pode dar verde onde a CI dá vermelho.',
+    );
+    return;
+  }
+
+  if (major !== 22) {
+    console.warn(
+      `⚠ A CI roda Node 22 e aqui é Node ${major}. Divergências de versão ` +
+        'já esconderam defeitos reais — trate a diferença com desconfiança.',
+    );
+  }
+}
+
 function step(
   label: string,
   command: string,
@@ -93,6 +125,7 @@ function step(
 }
 
 async function main(): Promise<void> {
+  reportNodeVersion();
   const env: EnvOverrides = { ...process.env, DATABASE_URL: urlFor(SIM_DB) };
 
   // ------------------------------------------------------------------
@@ -143,14 +176,22 @@ async function main(): Promise<void> {
   }
 
   if (!failed) {
-    // O CI exige que os tipos versionados batam com o banco.
-    step('Gerar tipos do banco', npm.command, [...npm.prefix, 'run', 'db:types'], env);
-    step(
-      'Conferir divergência dos tipos',
-      'git',
-      ['diff', '--exit-code', 'src/lib/supabase/database.types.ts'],
-      env,
-    );
+    // O CI exige que os tipos versionados batam com o banco. Estes dois
+    // passos reprovam a CI quando falham — então também reprovam a
+    // simulação. Sem isso, a simulação dava "verde" com os tipos
+    // divergidos, que é justamente o que a CI reprovaria.
+    if (!step('Gerar tipos do banco', npm.command, [...npm.prefix, 'run', 'db:types'], env)) {
+      failed = true;
+    } else if (
+      !step(
+        'Conferir divergência dos tipos',
+        'git',
+        ['diff', '--exit-code', 'src/lib/supabase/database.types.ts'],
+        env,
+      )
+    ) {
+      failed = true;
+    }
   }
 
   console.log(failed ? '\n✗ Simulação do CI falhou.' : '\n✓ Simulação do CI passou inteira.');
@@ -179,6 +220,7 @@ async function portInUse(port: number): Promise<boolean> {
  * contra o banco limpo, sem reiniciar o Next.
  */
 async function runE2eJob(env: EnvOverrides): Promise<void> {
+  reportNodeVersion();
   const { spawn } = await import('node:child_process');
 
   const GATEWAY_PORT = 9999;
